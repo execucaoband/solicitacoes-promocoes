@@ -715,7 +715,7 @@ tr.pg-row.pg-row-mini td{padding:0 14px 10px!important}
 </style>
 </head>
 <body>
-<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.2'; window.APP_DEV = 'Welder Silva'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
+<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.1'; window.APP_DEV = 'Welder Silva'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
 <a class="skip" href="#main">Pular para o conteúdo</a>
 <header class="topbar">
   <div class="brand">Cadastro de Promoções<small>Clientes → Produtos → Condições → Revisão</small></div>
@@ -2514,7 +2514,7 @@ async function cachedPayload(id) { const c = await DB.get('ticket-payload:' + SH
 async function pollTickets() {
   let list; try { list = await gas('apiListarSolicitacoes', SH.token); SH.offline = false; } catch (e) { console.warn('Solicitações', e); if (e.code === 'offline' && !SH.offline) { SH.offline = true; ticketsChanged(); } return; }
   SH.cacheEm = Date.now(); DB.set(ticketCacheKey(), { em: SH.cacheEm, list: list.slice().sort((a, b) => (b.atualizadoEm || 0) - (a.atualizadoEm || 0)).slice(0, SH.admin ? 500 : CACHE_N) }).catch(() => {});
-  if (SH.admin && !SH.initialTickets) for (const t of list) { const prev = SH.seen.get(t.id); if (t.status === 'novo' && (prev == null || t.versao > prev)) toast('Nova solicitação recebida' + (t.solicitante ? ' de ' + t.solicitante : ''), 'ok'); }
+  if (SH.admin && !SH.initialTickets) for (const t of list) { const prev = SH.seen.get(t.id); if (t.status === 'novo' && (prev == null || t.versao > prev)) { toast('Nova solicitação recebida' + (t.solicitante ? ' de ' + t.solicitante : ''), 'ok'); if (typeof window.somNova === 'function') window.somNova(); } }
   SH.seen = new Map(list.map((t) => [t.id, t.versao]));
   if (SH.admin) SH.tickets = new Map([['todos', list]]);
   SH.mine = list.filter((t) => t.uid === SH.uid); ticketsChanged();
@@ -4089,7 +4089,7 @@ ACTIONS['exc-new'] = (el) => {
 ACTIONS['exc-del'] = async (el) => { if (!(await confirmBox('Revogar exceção', '<p>Revogar esta exceção? A linha voltará a exigir investimento resolvido.</p>', 'Revogar', true))) return; delete S.draft.exceptions[el.dataset.key]; touchDraft(); renderAdmin(); };
 
 /* ---------------- Exportação ---------------- */
-const EXP = { mode: 'arquivos', combinarRedes: false, ackWarnings: false, last: null };
+const EXP = { mode: 'arquivos', combinarRedes: (() => { try { const v = localStorage.getItem('promo-exp-comb'); return v == null ? true : v === '1'; } catch (e) { return true; } })(), ackWarnings: false, last: null };   // padrão: redes juntas em um arquivo
 function renderAdminExport() {
   const s = st(); const cfgE = S.config.export;
   if (EXP.mode === 'ids' && !cfgE.identificadoresAceitos) EXP.mode = 'arquivos';
@@ -4120,7 +4120,7 @@ function exportPreview(f) {
   <h3 style="margin-top:10px">CNPJs</h3><div class="table-wrap" style="max-height:240px"><table class="t"><thead><tr><th>CNPJ</th><th>TIPO</th><th>PV</th><th>REDE</th></tr></thead><tbody>${f.cnpj.map((c) => `<tr><td class="mono">${esc(c.cnpj)}</td><td>${esc(c.tipo)}</td><td class="mono">${esc(c.pv)}</td><td>${esc(c.rede)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 CHANGES['exp-mode'] = (el) => { EXP.mode = el.value; renderAdmin(); };
-CHANGES['exp-comb'] = (el) => { EXP.combinarRedes = el.checked; renderAdmin(); };
+CHANGES['exp-comb'] = (el) => { EXP.combinarRedes = el.checked; try { localStorage.setItem('promo-exp-comb', el.checked ? '1' : '0'); } catch (e) { /* sem armazenamento */ } renderAdmin(); };
 CHANGES['exp-ack'] = (el) => { EXP.ackWarnings = el.checked; renderAdmin(); };
 CHANGES['exp-confirm-ids'] = async (el) => {
   if (el.checked && !normSpaces($('#exp-conf-by').value)) { el.checked = false; toast('Informe quem confirmou antes de marcar.', 'warn'); $('#exp-conf-by').focus(); return; }
@@ -5853,6 +5853,343 @@ function jrCarregando(on, passo) {
     + '@keyframes jrgira{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.jr-spin{animation-duration:2.4s}}';
   document.head.appendChild(st4);
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.getElementById('jr-load')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);   // não fecha no meio do envio
+}
+
+/* ===================== Vencimento do token do Jira (por Administrador) =====================
+   A Atlassian não informa o vencimento pela API: a data é cadastrada em Usuários e senhas (SQL 29).
+   Mostra o vencimento na lista de usuários, um aviso no topo da Administração e na janela "Enviar ao Jira". */
+const JIRA_VENCE_AVISO = 15;   // dias antes de vencer para começar a avisar
+function jiraDias(iso) { if (!iso || !isISODate(iso)) return null; return Math.round((new Date(iso + 'T12:00:00') - new Date(todayISO() + 'T12:00:00')) / 86400000); }
+function jiraVenceTexto(iso) {
+  const d = jiraDias(iso); if (d == null) return null;
+  return d < 0 ? `venceu em ${fmtDate(iso)}` : d === 0 ? 'vence HOJE' : `vence em ${fmtDate(iso)} (${plural(d, 'dia')})`;
+}
+function jiraVenceChip(iso) {
+  const d = jiraDias(iso); if (d == null) return '<span class="chip neutral">Token do Jira: vencimento não informado</span>';
+  const cls = d <= 0 ? 'erro' : d <= JIRA_VENCE_AVISO ? 'aviso' : 'ok';
+  return `<span class="chip ${cls}">Token do Jira ${jiraVenceTexto(iso)}</span>`;
+}
+function jiraVenceAlerta(me) {
+  if (!me || !(me.master || me.enviaJira) || !SH.supa) return '';
+  const iso = me.jiraTokenVence; const d = jiraDias(iso);
+  if (d == null) return `<div class="alert info jira-vence">Cadastre a data de vencimento do seu token do Jira em <b>Usuários e senhas › Vencimento do token</b> para ser avisado antes de vencer.</div>`;
+  if (d < 0) return `<div class="alert err jira-vence"><b>Seu token do Jira ${jiraVenceTexto(iso)}.</b> O envio ao Jira vai falhar. Gere um token novo em id.atlassian.com, troque nos Secrets do Supabase e atualize a data em Usuários e senhas.</div>`;
+  if (d <= JIRA_VENCE_AVISO) return `<div class="alert warn jira-vence"><b>Seu token do Jira ${jiraVenceTexto(iso)}.</b> Gere um token novo em id.atlassian.com, troque nos Secrets do Supabase e atualize a data em Usuários e senhas.</div>`;
+  return '';
+}
+{
+  const _ra = renderAdmin;
+  renderAdmin = function () {
+    const r = _ra.apply(this, arguments);
+    const b = document.getElementById('admin-body'); const h = jiraVenceAlerta(SH.me);
+    if (b && h && !b.querySelector('.jira-vence')) b.insertAdjacentHTML('afterbegin', h);
+    return r;
+  };
+  const _ru = renderAdminUsers;
+  renderAdminUsers = function () {
+    const html = _ru.apply(this, arguments); const box = document.createElement('div'); box.innerHTML = html;
+    const souMaster = !!(SH.me && SH.me.master); const eu = SH.me && SH.me.usuario; const lista = USERS.list || [];
+    box.querySelectorAll('tbody tr').forEach((tr) => {
+      const b = tr.querySelector('[data-act="user-edit"]'); if (!b) return; const u = lista.find((x) => x.usuario === b.dataset.u); if (!u || !u.enviaJira) return;
+      const td = tr.children[2]; if (td) td.insertAdjacentHTML('beforeend', '<br>' + jiraVenceChip(u.jiraTokenVence));
+      if (souMaster || u.usuario === eu) { const row = tr.querySelector('.btn-row'); if (row) row.insertAdjacentHTML('beforeend', `<button class="btn sm" data-act="user-jira-vence" data-u="${esc(u.usuario)}">Vencimento do token</button>`); }
+    });
+    return box.innerHTML;
+  };
+  ACTIONS['user-jira-vence'] = (el) => {
+    const u = (USERS.list || []).find((x) => x.usuario === el.dataset.u); if (!u) return;
+    openModal({ title: 'Vencimento do token do Jira', body: `<p><b>${esc(u.nome)}</b></p>
+      <div class="field"><label for="jv-data">Data de vencimento do token</label><input type="date" id="jv-data" value="${esc(u.jiraTokenVence || '')}"></div>
+      <p class="small muted">Veja em <b>id.atlassian.com › Segurança › Tokens de API</b> (coluna "Expira em"). O app avisa ${JIRA_VENCE_AVISO} dias antes.</p><div class="msg err" id="jv-msg"></div>`,
+      footer: `<button class="btn" data-act="modal-close">Cancelar</button>${u.jiraTokenVence ? '<button class="btn" id="jv-limpar">Apagar data</button>' : ''}<button class="btn primary" id="jv-ok">Salvar</button>` });
+    const gravar = async (data) => {
+      try {
+        const r = await rpc('adm_jira_vence', { p_usuario: u.usuario, p_data: data || null });
+        u.jiraTokenVence = (r && r.jiraTokenVence) || null; if (SH.me && SH.me.usuario === u.usuario) SH.me.jiraTokenVence = u.jiraTokenVence;
+        closeModal(true); toast(data ? `Vencimento salvo: ${fmtDate(data)}.` : 'Data apagada.', 'ok'); renderAdmin();
+      } catch (e) { $('#jv-msg').textContent = /adm_jira_vence|PGRST202|404/.test(e.message || '') ? 'Rode o SQL 29_jira_token_vencimento.sql no Supabase primeiro.' : e.message; }
+    };
+    $('#jv-ok').onclick = () => { const v = $('#jv-data').value; if (!isISODate(v)) { $('#jv-msg').textContent = 'Informe a data.'; return; } gravar(v); };
+    const l = $('#jv-limpar'); if (l) l.onclick = () => gravar(null);
+  };
+  const _tj = ACTIONS['tk-jira'];
+  ACTIONS['tk-jira'] = async function (el) {
+    const r = await _tj.apply(this, arguments);
+    const mb = document.querySelector('#modal-bg .mbody'); const h = jiraVenceAlerta(SH.me);
+    if (mb && document.getElementById('jr-ok') && h && !/info/.test(h) && !mb.querySelector('.jira-vence')) mb.insertAdjacentHTML('afterbegin', h);
+    return r;
+  };
+}
+
+/* ===================== Juntar redes em um arquivo (janela Enviar ao Jira) =====================
+   Padrão: todas as redes da solicitação no mesmo Excel (EXP.combinarRedes, lembrado neste navegador).
+   Na janela do Jira aparece a caixinha quando a solicitação tem mais de uma rede; mudar reabre a janela com o anexo novo. */
+{
+  const _tj2 = ACTIONS['tk-jira'];
+  ACTIONS['tk-jira'] = async function (el) {
+    const r = await _tj2.apply(this, arguments);
+    const mb = document.querySelector('#modal-bg .mbody'); if (!mb || !document.getElementById('jr-ok') || document.getElementById('jr-comb')) return r;
+    const t = typeof tkFind === 'function' ? tkFind(el) : null; const redes = t && t.resumo ? Number(t.resumo.redes || 0) : 0;
+    if (redes < 2) return r;
+    const anexo = Array.from(mb.querySelectorAll('p.small.muted')).find((x) => /Anexo: Excel/.test(x.textContent));
+    const html = `<label class="check" style="margin:2px 0 6px"><input type="checkbox" id="jr-comb" ${EXP.combinarRedes ? 'checked' : ''}><span><b>Juntar as ${redes} redes em um único arquivo</b></span></label>`;
+    if (anexo) anexo.insertAdjacentHTML('beforebegin', html); else mb.insertAdjacentHTML('beforeend', html);
+    document.getElementById('jr-comb').onchange = (e) => {
+      EXP.combinarRedes = e.target.checked; try { localStorage.setItem('promo-exp-comb', e.target.checked ? '1' : '0'); } catch (x) { /* sem armazenamento */ }
+      closeModal(true); ACTIONS['tk-jira'](el);
+    };
+    return r;
+  };
+}
+
+/* ===================== v2.3 — Uma BASE só para várias redes (Excel / Jira) =====================
+   Com "Juntar redes" ligado e TODAS as redes com as mesmas condições (produto, preço, reembolso, datas, limite, cadeado),
+   o arquivo sai com UMA BASE (nome genérico, ex.: "REDE 007 + SUPER REIS"): produtos uma vez só e todas as lojas na aba CNPJs.
+   Redes com condições diferentes continuam cada uma na sua BASE (mesmo arquivo). Preferência lembrada no navegador. */
+EXP.baseUnica = (() => { try { const v = localStorage.getItem('promo-exp-unica'); return v == null ? true : v === '1'; } catch (e) { return true; } })();
+EXP.baseNomes = {};
+EXP.ultimoBaseUnica = null;
+function baseNomePadrao(redes) {
+  const r = redes.map((x) => normSpaces(x)).filter(Boolean);
+  let n = r.join(' + ');
+  if (n.length > 50) n = `${r[0]} + ${r.length - 1} rede${r.length - 1 > 1 ? 's' : ''}`;
+  return n.slice(0, 50);
+}
+{
+  const _bep = buildExportPlan;
+  buildExportPlan = function (st, opts) {
+    const plan = _bep.apply(this, arguments);
+    EXP.ultimoBaseUnica = null;
+    try {
+      if (!opts || opts.mode !== 'arquivos' || !opts.combinarRedes || !EXP.baseUnica || plan.files.length !== 1 || plan.errors.length) return plan;
+      const f = plan.files[0]; const redes = [...new Set(f.groups.map((x) => x.g.redeKey))];
+      if (redes.length < 2) return plan;
+      const sigOf = (g) => [...new Set(g.lines.map(lineSig))].sort().join('§');
+      const nomesRedes = [...new Map(f.groups.map((x) => [x.g.redeKey, x.g.rede])).values()];
+      const chave = (S.draft && S.draft.meta && S.draft.meta.chamado && S.draft.meta.chamado.id) || (S.draft && S.draft.id) || '';
+      const nome = normSpaces(EXP.baseNomes[chave] || '') || baseNomePadrao(nomesRedes);
+      if (new Set(f.groups.map((x) => sigOf(x.g))).size !== 1) { EXP.ultimoBaseUnica = { aplicado: false, motivo: 'as redes têm condições diferentes (preço, reembolso, datas ou produtos)', nome, chave }; return plan; }
+      const base0 = keyOf(f.groups[0].base);
+      const promo = f.promo.filter((r) => keyOf(r.base) === base0).map((r) => ({ ...r, base: nome }));
+      const cnpj = f.cnpj.map((c) => ({ ...c, rede: nome }));
+      const nf = { ...f, groups: [{ g: f.groups[0].g, base: nome }], promo, cnpj, name: `Promocoes_${safeFileName(nome)}_${stamp()}.xlsx` };
+      computeSkuTitles(nf.promo);
+      const audit = auditPlan(st, [nf]);
+      if (audit.errors.length) { EXP.ultimoBaseUnica = { aplicado: false, motivo: 'a conferência não fechou: ' + audit.errors[0], nome, chave }; return plan; }
+      EXP.ultimoBaseUnica = { aplicado: true, nome, chave, redes: nomesRedes.length };
+      return { files: [nf], errors: plan.errors.concat(audit.errors), audit };
+    } catch (e) { console.warn('base única', e); return plan; }
+  };
+  // Janela Enviar ao Jira: opção "Uma BASE só" + nome
+  const _tj3 = ACTIONS['tk-jira'];
+  ACTIONS['tk-jira'] = async function (el) {
+    const r = await _tj3.apply(this, arguments);
+    const comb = document.getElementById('jr-comb'); if (!comb || document.getElementById('jr-unica')) return r;
+    const u = EXP.ultimoBaseUnica; const lab = comb.closest('label');
+    const html = `<div class="jr-unica-box" style="margin:0 0 8px 28px">
+      <label class="check"><input type="checkbox" id="jr-unica" ${EXP.baseUnica ? 'checked' : ''} ${EXP.combinarRedes ? '' : 'disabled'}><span><b>Uma BASE só</b> — produtos uma vez para todas as redes</span></label>
+      ${EXP.combinarRedes && EXP.baseUnica && u ? (u.aplicado
+        ? `<div class="field" style="max-width:420px;margin:4px 0 0"><label for="jr-base-nome">Nome da BASE (vai em BASE e REDE)</label><input type="text" id="jr-base-nome" maxlength="50" value="${esc(u.nome)}"></div>`
+        : `<div class="small" style="color:var(--warn);margin-top:2px">Não dá para usar uma BASE só: ${esc(u.motivo)}. Cada rede fica com a sua BASE no mesmo arquivo.</div>`) : ''}
+    </div>`;
+    if (lab) lab.insertAdjacentHTML('afterend', html);
+    const reabrir = () => { closeModal(true); ACTIONS['tk-jira'](el); };
+    document.getElementById('jr-unica').onchange = (e) => { EXP.baseUnica = e.target.checked; try { localStorage.setItem('promo-exp-unica', e.target.checked ? '1' : '0'); } catch (x) { /* ok */ } reabrir(); };
+    const nm = document.getElementById('jr-base-nome');
+    if (nm && u) nm.onchange = () => { EXP.baseNomes[u.chave] = normSpaces(nm.value).slice(0, 50); reabrir(); };
+    return r;
+  };
+}
+
+/* ===================== v2.3 — Baixar PDF da solicitação =====================
+   Abre o documento de conferência numa aba nova e chama a impressão: escolha "Salvar como PDF". */
+function pdfNum(c) { return c == null || !Number.isFinite(c) ? '—' : 'R$ ' + fmtNum(c / 100, 2); }
+function pdfHtml(t, d, s) {
+  const st = (TICKET_STATUS[t.status] || [t.status])[0];
+  const lineOf = new Map(); for (const l of s.lines || []) if (!lineOf.has(l.item.id)) lineOf.set(l.item.id, l);
+  const ivs = s.ivs || []; const cvs = s.cvs || [];
+  const redes = [...new Set(cvs.map((c) => normSpaces(c.rec.rede)).filter(Boolean))];
+  const inis = ivs.map((iv) => iv.item.inicio).filter(isISODate).sort(); const fins = ivs.map((iv) => iv.item.fim).filter(isISODate).sort();
+  const vIni = inis[0], vFim = fins[fins.length - 1];
+  const dd = (iso) => (isISODate(iso) ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '—');
+  const lims = [...new Set(ivs.map((iv) => { const l = lineOf.get(iv.item.id); return l ? l.limite : normSpaces(iv.item.limite); }).filter((x) => x !== '' && x != null))];
+  const grupos = new Map();
+  for (const iv of ivs) { const p = iv.product || iv.item.snap; const k = priceGroupKey(p); if (!grupos.has(k)) grupos.set(k, { cat: normSpaces(p.categoria), tit: `${normSpaces(p.marca)} · ${embalagemEfetiva(p)}`, tipo: p.tipo, ivs: [] }); grupos.get(k).ivs.push(iv); }
+  const linha = (iv) => { const p = iv.product || iv.item.snap; const l = lineOf.get(iv.item.id); const ttc = l ? l.ttcCents : null; const re = l ? l.reembolsoCents : null;
+    const pct = ttc && re != null ? (re / ttc * 100).toFixed(2).replace('.', ',') + '%' : '—';
+    return `<tr><td class="mono">${esc(p.ean)}</td><td>${esc(p.descricao)}</td><td class="c">${dd(iv.item.inicio)} a ${dd(iv.item.fim)}</td><td class="n">${l ? pdfNum(ttc) : esc(iv.item.ttc || '—')}</td><td class="n">${l ? pdfNum(re) : esc(iv.item.reembolso || '—')}</td><td class="n">${pct}</td><td class="n">${esc(String(l ? l.limite ?? '' : iv.item.limite || '')) || '—'}</td></tr>`; };
+  const tabelas = [...grupos.values()].map((g) => `<section class="grp"><div class="gh"><div><span class="cat">${esc(g.cat || '')}</span><h3>${esc(g.tit)}</h3></div><div class="gm">${plural(g.ivs.length, 'item', 'itens')} · ${esc(g.tipo || '')}</div></div>
+    <table><thead><tr><th style="width:110px">EAN</th><th>Descrição</th><th class="c" style="width:88px">Vigência</th><th class="n">Preço promocional</th><th class="n">Reembolso</th><th class="n">% s/ preço</th><th class="n">Limite / cupom</th></tr></thead><tbody>${g.ivs.map(linha).join('')}</tbody></table></section>`).join('');
+  const cli = cvs.map((c) => `<tr><td class="mono">${esc(c.rec.codigo || c.rec.pv || '')}</td><td>${esc(c.rec.fantasia || '')}</td><td class="mono">${esc(fmtCNPJ(c.rec.cnpj || ''))}</td><td>${esc(c.rec.rede || '')}</td><td>${esc(c.rec.segmento || '')}</td><td>${esc(c.rec.gerencia || '')}</td></tr>`).join('');
+  const hist = (t.historico || []).map((h) => `<li><span class="q">${esc(fmtDateTime(h.em))}</span><span class="s">${esc((TICKET_STATUS[h.status] || [h.status || ''])[0])}</span><span>${esc(h.nota || '')}</span></li>`).join('');
+  const obs = normSpaces(t.observacoes || (d.meta && d.meta.observacoes) || '');
+  const titulo = `Solicitacao_${safeFileName(redes.join('_') || 'promocoes').slice(0, 60)}_${new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')}`;
+  const css = `@page{size:A4;margin:14mm 12mm 16mm}*{box-sizing:border-box}body{margin:0;font-family:Inter,Arial,sans-serif;color:#1f2937;font-size:10.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .bar{position:sticky;top:0;background:#111827;color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:13px}.bar button{background:#d7141e;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;font-size:13px}
+  .doc{max-width:186mm;margin:0 auto;padding:16px 0}@media print{.bar{display:none}.doc{padding:0}}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #d7141e;padding-bottom:12px}.brand{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#d7141e;font-weight:700}
+  h1{font-size:22px;margin:4px 0 2px}.sub{color:#6b7280;font-size:11px}.idbox{text-align:right}.idbox .num{font-size:13px;font-weight:700}.lbl{color:#6b7280;font-size:9px;text-transform:uppercase;letter-spacing:.08em}
+  .st{display:inline-block;margin-top:6px;padding:3px 10px;border-radius:999px;background:#eef2ff;color:#1e3a8a;font-weight:700;font-size:10px}.st.ok{background:#e8f5ee;color:#166534}.st.erro{background:#fee2e2;color:#991b1b}.st.aviso{background:#fef3c7;color:#92400e}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}.kpi{border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;background:#fafafa}.kpi .v{font-size:17px;font-weight:800;margin-top:3px}.kpi .s{color:#6b7280;font-size:9.5px}
+  .two{display:grid;grid-template-columns:1.25fr 1fr;gap:12px}.box{border:1px solid #e5e7eb;border-radius:8px;padding:12px 14px}.box h2{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:#d7141e;margin:0 0 8px}
+  dl{display:grid;grid-template-columns:92px 1fr;gap:5px 10px;margin:0}dt{color:#6b7280}dd{margin:0;font-weight:600}
+  .secttl{display:flex;align-items:baseline;justify-content:space-between;margin:18px 0 6px}.secttl h2{font-size:13px;margin:0}.secttl span{color:#6b7280;font-size:10px}
+  .grp{margin-bottom:12px;break-inside:avoid}.gh{display:flex;justify-content:space-between;align-items:flex-end;padding:8px 10px;background:#f3f4f6;border-radius:6px 6px 0 0;border-left:4px solid #d7141e}.gh h3{margin:1px 0 0;font-size:11.5px}.cat{font-size:8.5px;text-transform:uppercase;letter-spacing:.1em;color:#6b7280}.gm{color:#6b7280;font-size:9.5px}
+  table{width:100%;border-collapse:collapse}th{text-align:left;font-size:8.5px;text-transform:uppercase;letter-spacing:.06em;color:#6b7280;font-weight:600;padding:6px 8px;border-bottom:1px solid #d1d5db}td{padding:5px 8px;border-bottom:1px solid #eef0f2}tbody tr:nth-child(even) td{background:#fbfbfc}.n{text-align:right;font-variant-numeric:tabular-nums}.c{text-align:center}.mono{font-variant-numeric:tabular-nums;color:#374151}
+  .tl{list-style:none;margin:0;padding:0}.tl li{display:grid;grid-template-columns:130px 150px 1fr;gap:8px;padding:5px 0;border-bottom:1px dashed #e5e7eb}.tl .q{color:#6b7280}.tl .s{font-weight:700}
+  .sig{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:28px}.sig div{border-top:1px solid #9ca3af;padding-top:5px;color:#6b7280;font-size:9.5px;text-align:center}
+  .foot{margin-top:14px;color:#9ca3af;font-size:8.5px;display:flex;justify-content:space-between;border-top:1px solid #e5e7eb;padding-top:6px}`;
+  const cls = (TICKET_STATUS[t.status] || [])[1] || '';
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body>
+  <div class="bar"><span>Na janela de impressão, escolha <b>Salvar como PDF</b>.</span><button onclick="window.print()">⬇ Salvar em PDF</button></div>
+  <div class="doc">
+  <div class="top"><div><div class="brand">Cadastro de Promoções · Clube de Promoções</div><h1>Solicitação de Promoção</h1><div class="sub">${esc(redes.join(' · ') || '—')}${cvs.length === 1 ? ' · PV ' + esc(cvs[0].rec.codigo || '') : ''}</div></div>
+  <div class="idbox"><div class="lbl">Solicitação</div><div class="num">${esc(String(t.id || '').replace(/^ch-/, '').slice(0, 8).toUpperCase())}</div>${t.jira && t.jira.key ? `<div class="lbl" style="margin-top:6px">Chamado Jira</div><div class="num">${esc(t.jira.key)}</div>` : ''}<span class="st ${cls}">${esc(st)}</span></div></div>
+  <div class="kpis"><div class="kpi"><div class="lbl">Vigência</div><div class="v">${dd(vIni)} a ${dd(vFim)}</div><div class="s">${vIni ? vIni.slice(0, 4) : ''}${inis.length > 1 && new Set(ivs.map((iv) => iv.item.inicio + iv.item.fim)).size > 1 ? ' · várias condições' : ''}</div></div>
+  <div class="kpi"><div class="lbl">Produtos</div><div class="v">${ivs.length}</div><div class="s">${plural(grupos.size, 'família de preço', 'famílias de preço')}</div></div>
+  <div class="kpi"><div class="lbl">Clientes</div><div class="v">${cvs.length}</div><div class="s">${plural(redes.length, 'rede')}</div></div>
+  <div class="kpi"><div class="lbl">Limite por cupom</div><div class="v">${lims.length === 1 ? esc(String(lims[0])) + ' un.' : lims.length ? 'varia' : '—'}</div><div class="s">por produto</div></div></div>
+  <div class="two"><div class="box"><h2>Solicitação</h2><dl><dt>Solicitante</dt><dd>${esc(t.solicitante || '—')}</dd><dt>Enviada em</dt><dd>${esc(fmtDateTime(t.enviadoEm))}</dd>${t.atendidoPor ? `<dt>Atendida por</dt><dd>${esc(t.atendidoPor)}</dd>` : ''}${t.atendidoEm ? `<dt>Atendida em</dt><dd>${esc(fmtDateTime(t.atendidoEm))}</dd>` : ''}<dt>Observações</dt><dd>${esc(obs || '—')}</dd></dl></div>
+  <div class="box"><h2>Resumo</h2><dl><dt>Redes</dt><dd>${esc(redes.join(', ') || '—')}</dd><dt>Situação</dt><dd>${esc(st)}</dd>${t.notaAdmin ? `<dt>Nota da Adm.</dt><dd>${esc(t.notaAdmin)}</dd>` : ''}${t.jira && t.jira.key ? `<dt>Jira</dt><dd>${esc(t.jira.key)}</dd>` : ''}</dl></div></div>
+  <div class="secttl"><h2>Clientes</h2><span>${plural(cvs.length, 'loja')}</span></div>
+  <table><thead><tr><th>PV</th><th>Nome fantasia</th><th>CNPJ</th><th>Rede</th><th>Segmento</th><th>Gerência</th></tr></thead><tbody>${cli}</tbody></table>
+  <div class="secttl"><h2>Produtos e condições</h2><span>Preço promocional ao consumidor (TTC) · reembolso por unidade vendida (caixa = por caixa)</span></div>
+  ${tabelas}
+  ${hist ? `<div class="secttl"><h2>Histórico</h2><span>Linha do tempo da solicitação</span></div><ul class="tl">${hist}</ul>` : ''}
+  <div class="sig"><div>Solicitante</div><div>Administração</div></div>
+  <div class="foot"><span>Gerado em ${esc(fmtDateTime(Date.now()))} pelo app Cadastro de Promoções · versão ${esc(String(window.APP_VERSAO || ''))}</span><span>Documento de conferência — os valores oficiais são os do chamado no Jira</span></div>
+  </div><script>window.addEventListener('load',function(){setTimeout(function(){try{window.print()}catch(e){}},400)});<\/script></body></html>`;
+}
+ACTIONS['tk-pdf'] = async (el) => {
+  const t = typeof tkFind === 'function' ? tkFind(el) : findTicket(el.dataset.id, el.dataset.uid || undefined); if (!t) return;
+  const w = window.open('', '_blank');
+  if (w) { try { w.document.write('<p style="font-family:Arial;padding:24px">Gerando o PDF da solicitação…</p>'); } catch (e) { /* ok */ } }
+  const old = el.textContent; el.disabled = true; el.textContent = 'Gerando…';
+  try {
+    const d = await ticketDraft(t); const { s } = computeFor(d); const html = pdfHtml(t, d, s);
+    if (w && !w.closed) { w.document.open(); w.document.write(html); w.document.close(); }
+    else { const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f); f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close(); setTimeout(() => f.remove(), 60000); }
+  } catch (e) { if (w && !w.closed) w.close(); toast('Não foi possível gerar o PDF: ' + e.message, 'err'); }
+  finally { el.disabled = false; el.innerHTML = old.includes('PDF') ? PDF_BTN_TXT : old; }
+};
+const PDF_BTN_TXT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>Baixar PDF';
+function pdfBotoes(root) {
+  if (!root) return;
+  root.querySelectorAll('tbody tr').forEach((tr) => {
+    const h = tr.querySelector('[data-act="tk-history"]'); if (!h || tr.querySelector('[data-act="tk-pdf"]')) return;
+    const b = document.createElement('button'); b.className = 'btn sm pdf-btn'; b.dataset.act = 'tk-pdf'; b.dataset.id = h.dataset.id; if (h.dataset.uid) b.dataset.uid = h.dataset.uid; b.innerHTML = PDF_BTN_TXT;
+    h.parentElement.insertBefore(b, h);
+  });
+}
+{
+  const _rmt = renderMyTickets;
+  renderMyTickets = function () { const r = _rmt.apply(this, arguments); pdfBotoes(document.getElementById('view-tickets')); return r; };
+  const _ra2 = renderAdmin;
+  renderAdmin = function () { const r = _ra2.apply(this, arguments); if (S.adminTab === 'chamados') pdfBotoes(document.getElementById('admin-body')); return r; };
+  const st5 = document.createElement('style'); st5.textContent = '.pdf-btn{border-color:var(--primary,#d7141e)!important;color:var(--primary,#d7141e)!important;font-weight:600}'; document.head.appendChild(st5);
+}
+
+/* ===================== v2.3 — Avisos no celular (Web Push) + som com o app aberto =====================
+   Administrador ativa no próprio aparelho ("🔔 Ativar notificações"). SQL 37 + função enviar-notificacao + sw.js. */
+const PUSH = { sup: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window, reg: null, sub: null, ativo: false, ocupado: false };
+function pushIOSSemTela() {
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  return ios && !standalone;
+}
+async function pushRegistro() {
+  if (!PUSH.sup || !SH.supa) return null;
+  if (!PUSH.reg) { try { PUSH.reg = await navigator.serviceWorker.register('sw.js'); } catch (e) { PUSH.erro = e.message; return null; } }
+  try { PUSH.sub = await PUSH.reg.pushManager.getSubscription(); } catch (e) { PUSH.sub = null; }
+  PUSH.ativo = !!PUSH.sub && Notification.permission === 'granted';
+  return PUSH.reg;
+}
+function pushB64(s) { const p = '='.repeat((4 - (s.length % 4)) % 4); const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (c) => c.charCodeAt(0)); }
+async function pushChave() {
+  let k = null; try { k = await rpc('push_chave_publica'); } catch (e) { if (/push_chave_publica|PGRST202|404/.test(e.message || '')) throw new Error('Rode o SQL 37_notificacoes_push.sql no Supabase primeiro.'); }
+  if (k) return k;
+  const r = await supaHttp('/functions/v1/enviar-notificacao', { method: 'POST', headers: { apikey: SUPA.key, Authorization: 'Bearer ' + SUPA.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'chave' }) });
+  if (r.status === 404) throw new Error('A função "enviar-notificacao" ainda não foi criada no Supabase.');
+  if (!r.ok || !r.body || !r.body.chave) throw new Error((r.body && r.body.erro) || 'Falha ao preparar as notificações (' + r.status + ').');
+  return r.body.chave;
+}
+async function pushAtivar(silencioso) {
+  if (PUSH.ocupado) return; PUSH.ocupado = true;
+  try {
+    if (pushIOSSemTela()) throw new Error('No iPhone, primeiro adicione o app à Tela de Início (Compartilhar › Adicionar à Tela de Início) e abra pelo ícone.');
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('As notificações foram bloqueadas. Libere nas configurações do navegador para este site.');
+    const reg = await pushRegistro(); if (!reg) throw new Error('Este navegador não aceita notificações. ' + (PUSH.erro || ''));
+    const chave = await pushChave();
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) { const atual = sub.options && sub.options.applicationServerKey; if (atual && btoa(String.fromCharCode(...new Uint8Array(atual))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') !== chave) { await sub.unsubscribe(); sub = null; } }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushB64(chave) });
+    await rpc('push_inscrever', { p_sub: sub.toJSON(), p_aparelho: navigator.userAgent.slice(0, 280) });
+    PUSH.sub = sub; PUSH.ativo = true; somNova(true);
+    if (!silencioso) toast('Notificações ativadas neste aparelho.', 'ok');
+  } catch (e) { if (silencioso) console.warn('notificações', e.message); else toast(e.message, 'err'); }
+  finally { PUSH.ocupado = false; if (!silencioso) renderAdmin(); }
+}
+async function pushDesativar() {
+  try { if (PUSH.sub) { const ep = PUSH.sub.endpoint; await PUSH.sub.unsubscribe(); await rpc('push_cancelar', { p_endpoint: ep }).catch(() => {}); } PUSH.sub = null; PUSH.ativo = false; toast('Notificações desativadas neste aparelho.', 'ok'); }
+  catch (e) { toast(e.message, 'err'); }
+  renderAdmin();
+}
+async function pushTestar() {
+  const reg = await pushRegistro(); if (!reg) return;
+  reg.showNotification('Teste · Cadastro de Promoções', { body: 'Assim vai chegar o aviso de solicitação nova.', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'teste', vibrate: [200, 100, 200] });
+}
+function pushCard() {
+  return '';   // 2.3.1: notificação automática, sem botão
+  if (!SH.admin || !SH.supa) return '';
+  const ic = '<img src="icon-192.png" alt="" style="width:34px;height:34px;border-radius:9px;flex:none">';
+  if (PUSH.ativo) return `<div class="push-ok"><span>✓ <b>Notificações ativadas neste aparelho</b> — você recebe um aviso com som quando chegar solicitação.</span><span><button class="btn sm" data-act="push-teste">Testar aviso</button> <button class="btn sm ghost" data-act="push-off">Desativar</button></span></div>`;
+  if (pushIOSSemTela()) return `<div class="push-card">${ic}<div><b>🔔 Receber avisos no iPhone</b><p>Toque em <b>Compartilhar</b> › <b>Adicionar à Tela de Início</b>, abra o app pelo ícone novo e volte aqui para ativar.</p></div></div>`;
+  if (!PUSH.sup) return '';
+  if (Notification.permission === 'denied') return `<div class="push-card">${ic}<div><b>🔔 Avisos bloqueados neste navegador</b><p>Libere as notificações deste site nas configurações do navegador (cadeado ao lado do endereço) e recarregue a página.</p></div></div>`;
+  return `<div class="push-card">${ic}<div><b>🔔 Receber avisos no celular</b><p>Ative para ser avisado com som quando chegar uma solicitação nova, mesmo com o app fechado.</p><button class="btn primary sm" data-act="push-on">Ativar notificações</button></div></div>`;
+}
+ACTIONS['push-on'] = () => pushAtivar();
+ACTIONS['push-off'] = () => pushDesativar();
+ACTIONS['push-teste'] = () => pushTestar();
+/* som curto (com o app aberto) */
+let SOM_CTX = null;
+document.addEventListener('pointerdown', () => { try { if (!SOM_CTX) SOM_CTX = new (window.AudioContext || window.webkitAudioContext)(); if (SOM_CTX.state === 'suspended') SOM_CTX.resume(); } catch (e) { /* sem áudio */ } }, { capture: true });
+function somNova(silencioso) {
+  try {
+    if (!SOM_CTX) SOM_CTX = new (window.AudioContext || window.webkitAudioContext)();
+    if (silencioso) return;
+    const t0 = SOM_CTX.currentTime;
+    [[880, 0], [1320, 0.16]].forEach(([f, dt]) => { const o = SOM_CTX.createOscillator(); const g = SOM_CTX.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.25, t0 + dt + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.22); o.connect(g); g.connect(SOM_CTX.destination); o.start(t0 + dt); o.stop(t0 + dt + 0.25); });
+  } catch (e) { /* sem áudio */ }
+}
+window.somNova = somNova;
+{
+  const _ra3 = renderAdmin;
+  renderAdmin = function () {
+    const r = _ra3.apply(this, arguments);
+    const b = document.getElementById('admin-body');
+    if (b && S.adminTab === 'chamados' && !b.querySelector('.push-card,.push-ok')) { const h = pushCard(); if (h) { const ref = b.querySelector('.jira-vence'); if (ref) ref.insertAdjacentHTML('afterend', h); else b.insertAdjacentHTML('afterbegin', h); } }
+    return r;
+  };
+  const st6 = document.createElement('style');
+  st6.textContent = '.push-card{display:flex;gap:12px;align-items:flex-start;border:1px solid #fecaca;background:#fff5f5;border-radius:12px;padding:12px 14px;margin:0 0 12px}.push-card p{margin:4px 0 8px;font-size:13px;color:var(--text-2,#4b5563)}'
+    + '.push-ok{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:13px}';
+  document.head.appendChild(st6);
+  const abrirSol = () => { if (SH.admin) { S.view = 'admin'; S.adminTab = 'chamados'; render(); } };
+  if (PUSH.sup) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.tipo === 'abrir-solicitacoes') abrirSol(); });
+  const iniciar = async () => {
+    if (!window.__appReady) { setTimeout(iniciar, 500); return; }
+    await pushRegistro();
+    // 2.3.1: administrador recebe avisos automaticamente (permissão pedida no 1º toque, como o navegador exige)
+    if (SH.admin && SH.supa && PUSH.sup && !pushIOSSemTela() && Notification.permission !== 'denied') {
+      if (Notification.permission === 'granted') pushAtivar(true);
+      else { const pedir = () => { document.removeEventListener('pointerdown', pedir, true); document.removeEventListener('keydown', pedir, true); pushAtivar(true); }; document.addEventListener('pointerdown', pedir, true); document.addEventListener('keydown', pedir, true); }
+    }
+    if (location.hash === '#solicitacoes') { abrirSol(); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ok */ } }
+    else if (PUSH.ativo && S.view === 'admin' && S.adminTab === 'chamados' && !$('#modal-bg') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) renderAdmin();
+  };
+  setTimeout(iniciar, 300);
 }
 
 init().catch((e) => { console.error(e); if (window.__diagShow) window.__diagShow(String(e && e.message || e)); });
