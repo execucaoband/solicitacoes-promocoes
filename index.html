@@ -715,7 +715,7 @@ tr.pg-row.pg-row-mini td{padding:0 14px 10px!important}
 </style>
 </head>
 <body>
-<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.1'; window.APP_DEV = 'Welder Silva'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
+<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.2'; window.APP_DEV = 'Welder Silva'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
 <a class="skip" href="#main">Pular para o conteúdo</a>
 <header class="topbar">
   <div class="brand">Cadastro de Promoções<small>Clientes → Produtos → Condições → Revisão</small></div>
@@ -5027,15 +5027,18 @@ function jiraCategoria(items) {
   if (cerv && rtd) return '27493'; if (cerv) return '27491'; if (rtd > nab) return '27492'; return '27490';
 }
 const JIRA_MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
-/** Título: "Ano - Mês - Cadastro de Promoções - Rede" (ano e mês da data de início mais próxima). */
+/** Título: "Ano - Mês - Cadastro de Promoções - Rede - Gerência" (ano e mês da data de início mais próxima). */
 function jiraResumo(t, d) {
   const redes = [...new Set((d.clients || []).map((c) => normSpaces(c.rede || '')).filter(Boolean))];
   const ini = (d.items || []).map((i) => i.inicio).filter(isISODate).sort()[0];
   const dt = ini ? new Date(ini + 'T12:00:00') : new Date();
   const base = `${dt.getFullYear()} - ${JIRA_MESES[dt.getMonth()]} - Cadastro de Promoções - `;
+  let ger = [...new Set((d.clients || []).map((c) => normSpaces((c.snap && c.snap.gerencia) || '')).filter(Boolean))];
+  if (!ger.length && t && typeof window.gerenciasDe === 'function') { try { ger = (window.gerenciasDe(t) || []).map(normSpaces).filter(Boolean); } catch (e) { ger = []; } }
+  const fimG = ger.length ? ' - ' + ger.join(' / ') : '';
   let nomes = redes.length ? redes.join(' / ') : plural((d.clients || []).length, 'cliente');
-  if ((base + nomes).length > 250) { let k = redes.length; do { k--; nomes = `${redes.slice(0, k).join(' / ')} e mais ${redes.length - k}`; } while (k > 1 && (base + nomes).length > 250); }
-  return (base + nomes).slice(0, 250);
+  if ((base + nomes + fimG).length > 250) { let k = redes.length; do { k--; nomes = `${redes.slice(0, k).join(' / ')} e mais ${redes.length - k}`; } while (k > 1 && (base + nomes + fimG).length > 250); }
+  return (base + nomes + fimG).slice(0, 250);
 }
 function jiraDescricao(t, d) {
   const L = [];
