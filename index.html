@@ -372,6 +372,17 @@ input.cod-input{height:38px}
 .pv-files button[aria-selected="true"]{border-color:var(--primary);color:var(--primary);font-weight:600;background:var(--primary-50)}
 .pv-fname{margin-left:auto;align-self:center;padding-right:4px}
 .pv-wrap{max-height:52vh}
+/* 2.3.5: prévia do Excel cabe na tela; a barra lateral da tabela fica sempre visível */
+@media (min-width:701px){
+.modal:has(#pv-table){display:flex;flex-direction:column;max-height:calc(100vh - 48px)}
+.modal-bg:has(#pv-table){padding-top:24px;padding-bottom:24px}
+.modal:has(#pv-table)>header,.modal:has(#pv-table)>footer{flex:none}
+.modal:has(#pv-table)>.mbody{flex:0 1 auto;min-height:0;max-height:none;display:flex;flex-direction:column}
+.modal:has(#pv-table)>.mbody>*{flex:none}
+.modal:has(#pv-table)>.mbody>#pv-table{flex:0 1 auto;min-height:190px;display:flex;flex-direction:column}
+#pv-table>.pv-wrap{flex:0 1 auto;min-height:0;max-height:none}
+#pv-table>p{flex:none}
+}
 table.t.pv{font-size:12px}
 table.t.pv td,table.t.pv th{white-space:nowrap}
 /* gestão de usuários */
@@ -715,7 +726,7 @@ tr.pg-row.pg-row-mini td{padding:0 14px 10px!important}
 </style>
 </head>
 <body>
-<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.4'; window.APP_DEV = 'Execução de Mercado'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
+<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.5'; window.APP_DEV = 'Execução de Mercado'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
 <a class="skip" href="#main">Pular para o conteúdo</a>
 <header class="topbar">
   <div class="brand">Cadastro de Promoções<small>Clientes → Produtos → Condições → Revisão</small></div>
