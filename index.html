@@ -715,7 +715,7 @@ tr.pg-row.pg-row-mini td{padding:0 14px 10px!important}
 </style>
 </head>
 <body>
-<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.2'; window.APP_DEV = 'Welder Silva'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
+<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.4'; window.APP_DEV = 'Execução de Mercado'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
 <a class="skip" href="#main">Pular para o conteúdo</a>
 <header class="topbar">
   <div class="brand">Cadastro de Promoções<small>Clientes → Produtos → Condições → Revisão</small></div>
@@ -1608,6 +1608,7 @@ function analyzeImport(type, rows, headerRow, map, opts = {}) {
   for (const f of def.fields) if (f.req && !(map[f.k] >= 0)) res.missingRequired.push(f.label);
   if (type === 'investimentos' && !['valor', 'reembolso', 'budget'].some((k) => map[k] >= 0)) res.missingRequired.push('Valor liberado, Reembolso ou Budget');
   if (res.missingRequired.length) return res;
+  const chavesBase = new Map(type === 'produtos' ? S.bases.produtos.records.map((p) => [gtinKey(p.ean), p.key]) : []);
   const recs = [];
   for (let r = headerRow; r < rows.length; r++) {
     const row = rows[r] || []; const rowNum = r + 1;
@@ -1629,7 +1630,7 @@ function analyzeImport(type, rows, headerRow, map, opts = {}) {
       if (!rec.segmento) res.warnings.push({ row: rowNum, msg: 'Segmento ausente (Tipo exportado será Supermercado)' });
       rec.key = 'C:' + rec.codigo;
     } else if (type === 'produtos') {
-      rec.key = gtinKey(rec.ean);
+      rec.key = chavesBase.get(gtinKey(rec.ean)) || gtinKey(rec.ean); // mantém a chave já usada na base (EAN com zero à esquerda não duplica)
       if (typeof rec.qtdCaixa === 'number' && !(rec.qtdCaixa > 0)) { res.warnings.push({ row: rowNum, msg: 'Quantidade por caixa deve ser maior que zero (ignorada)' }); rec.qtdCaixa = ''; }
     } else if (type === 'investimentos') {
       rec.redeKey = rec.rede ? keyOf(rec.rede) : '';
@@ -3644,7 +3645,7 @@ function renderAdminBases() {
       <div class="btn-row"><label class="btn primary" for="reemb-file-b">Importar tabela de reembolso…</label><input type="file" id="reemb-file-b" accept=".xlsx,.csv" data-ch="reemb-import" class="sr-only"><button class="btn" data-act="reemb-export">Baixar planilha Excel</button><button class="btn" data-act="admin-tab" data-tab="invest">Ver tabela</button></div></div></div>`; }
     return `<div class="card"><div class="card-head"><div><h2>${BASE_DEFS[t].label}</h2>
     <p class="muted small">${m.versao ? `Versão ${m.versao} · ${b.records.length} registros · arquivo <b>${esc(m.arquivo)}</b> · aba "${esc(m.aba)}" · cabeçalho na linha ${m.linhaCabecalho} · atualizada em ${fmtDateTime(m.dataAtualizacao)} (${esc(m.modo)})` : 'Ainda não importada.'}</p></div>
-    <div class="btn-row"><button class="btn primary" data-act="imp-start" data-type="${t}">${m.versao ? 'Atualizar base' : 'Importar base'}</button>${m.versao ? `<button class="btn" data-act="consult-base" data-type="${t}">Consultar</button>` : ''}</div></div>
+    <div class="btn-row"><button class="btn primary" data-act="imp-start" data-type="${t}">${m.versao ? 'Atualizar base' : 'Importar base'}</button>${m.versao ? `<button class="btn" data-act="consult-base" data-type="${t}">Consultar</button>` : ''}${t === 'produtos' && b.records.length ? '<button class="btn" data-act="prod-export">Baixar planilha Excel</button>' : ''}</div></div>
     ${m.historico && m.historico.length ? `<details class="box"><summary>Histórico (${m.historico.length})</summary><div><table class="t"><thead><tr><th>Versão</th><th>Data</th><th>Arquivo</th><th>Modo</th><th class="num">Novos</th><th class="num">Alterados</th><th class="num">Removidos</th><th class="num">Total</th></tr></thead><tbody>${m.historico.slice().reverse().map((h) => `<tr><td>${h.versao}</td><td>${fmtDateTime(h.data)}</td><td>${esc(h.arquivo)} / ${esc(h.aba)}</td><td>${esc(h.modo)}</td><td class="num">${h.novos}</td><td class="num">${h.alterados}</td><td class="num">${h.removidos}</td><td class="num">${h.total}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
   </div>`; }).join('')}`;
 }
@@ -6194,6 +6195,32 @@ window.somNova = somNova;
   };
   setTimeout(iniciar, 300);
 }
+
+/* ---------- 2.3.3: baixar o cadastro de produtos em Excel (mesmas colunas da importação) ---------- */
+async function produtosWorkbook() {
+  const H = (v) => ({ v, s: XS.head });
+  const cols = [['EAN/DUM', 'ean'], ['Código do produto', 'codigo'], ['Descrição', 'descricao'], ['Categoria', 'categoria'], ['Marca', 'marca'], ['Embalagem', 'embalagem'], ['Conteúdo', 'conteudo'], ['Família', 'familia'], ['Tipo SKU', 'tipo'], ['Quantidade por caixa', 'qtdCaixa']];
+  const recs = S.bases.produtos.records.slice().sort((a, b) => String(a.descricao).localeCompare(String(b.descricao)) || String(a.ean).localeCompare(String(b.ean)));
+  const rows = [cols.map(([l]) => H(l))].concat(recs.map((p) => cols.map(([, k]) => {
+    const v = p[k] == null ? '' : p[k];
+    return k === 'ean' || k === 'codigo' ? { v: String(v), s: XS.ean } : { v };
+  })));
+  const m = S.bases.produtos.meta || {};
+  const help = [[{ v: 'Como ajustar o cadastro de produtos', s: XS.title }], [''],
+    ['1. Na aba Produtos, corrija os dados ou acrescente produtos em novas linhas. EAN/DUM, Descrição e Tipo SKU (Unitário ou Caixa) são obrigatórios.'],
+    ['2. Não mude os títulos das colunas nem o nome da aba. Mantenha EAN/DUM e código como texto, para não perder zeros à esquerda.'],
+    ['3. Salve e, no app, vá em Administração → Bases → Cadastro de produtos → Atualizar base, escolha este arquivo e clique em Analisar registros.'],
+    ['4. Para corrigir ou incluir, use "Atualizar/acrescentar registros". Para apagar produtos, apague as linhas aqui e use "Substituir base" (fica só o que estiver no arquivo).'],
+    ['5. Confira a lista de alterados e removidos antes de aplicar.'],
+    [''], [`Gerada pelo app em ${fmtDateTime(Date.now())} · versão ${m.versao || '—'} da base · ${plural(recs.length, 'produto')}`]];
+  return simpleXlsx([
+    { name: 'Produtos', rows, widths: [18, 18, 48, 18, 18, 16, 12, 24, 14, 14], freeze: 1, filter: true },
+    { name: 'Como ajustar', rows: help, widths: [140] }]);
+}
+ACTIONS['prod-export'] = async () => {
+  try { const bytes = await produtosWorkbook(); await saveFile(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `cadastro_produtos_${stamp()}.xlsx`); }
+  catch (e) { toast('Não foi possível gerar a planilha: ' + e.message, 'err'); }
+};
 
 init().catch((e) => { console.error(e); if (window.__diagShow) window.__diagShow(String(e && e.message || e)); });
 </script>
