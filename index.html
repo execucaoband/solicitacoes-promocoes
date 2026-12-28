@@ -726,7 +726,7 @@ tr.pg-row.pg-row-mini td{padding:0 14px 10px!important}
 </style>
 </head>
 <body>
-<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.6'; window.APP_DEV = 'Execução de Mercado'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
+<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.7'; window.APP_DEV = 'Execução de Mercado'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
 <a class="skip" href="#main">Pular para o conteúdo</a>
 <header class="topbar">
   <div class="brand">Cadastro de Promoções<small>Clientes → Produtos → Condições → Revisão</small></div>
@@ -3676,7 +3676,7 @@ function renderAdminBases() {
       <div class="btn-row"><label class="btn primary" for="reemb-file-b">Importar tabela de reembolso…</label><input type="file" id="reemb-file-b" accept=".xlsx,.csv" data-ch="reemb-import" class="sr-only"><button class="btn" data-act="reemb-export">Baixar planilha Excel</button><button class="btn" data-act="admin-tab" data-tab="invest">Ver tabela</button></div></div></div>`; }
     return `<div class="card"><div class="card-head"><div><h2>${BASE_DEFS[t].label}</h2>
     <p class="muted small">${m.versao ? `Versão ${m.versao} · ${b.records.length} registros · arquivo <b>${esc(m.arquivo)}</b> · aba "${esc(m.aba)}" · cabeçalho na linha ${m.linhaCabecalho} · atualizada em ${fmtDateTime(m.dataAtualizacao)} (${esc(m.modo)})` : 'Ainda não importada.'}</p></div>
-    <div class="btn-row"><button class="btn primary" data-act="imp-start" data-type="${t}">${m.versao ? 'Atualizar base' : 'Importar base'}</button>${m.versao ? `<button class="btn" data-act="consult-base" data-type="${t}">Consultar</button>` : ''}${t === 'produtos' && b.records.length ? '<button class="btn" data-act="prod-export">Baixar planilha Excel</button>' : ''}</div></div>
+    <div class="btn-row"><button class="btn primary" data-act="imp-start" data-type="${t}">${m.versao ? 'Atualizar base' : 'Importar base'}</button>${m.versao ? `<button class="btn" data-act="consult-base" data-type="${t}">Consultar</button>` : ''}${t === 'produtos' && b.records.length ? '<button class="btn" data-act="prod-export">Baixar planilha Excel</button>' : ''}${t === 'clientes' && b.records.length ? '<button class="btn" data-act="cli-export">Baixar planilha Excel</button>' : ''}</div></div>
     ${m.historico && m.historico.length ? `<details class="box"><summary>Histórico (${m.historico.length})</summary><div><table class="t"><thead><tr><th>Versão</th><th>Data</th><th>Arquivo</th><th>Modo</th><th class="num">Novos</th><th class="num">Alterados</th><th class="num">Removidos</th><th class="num">Total</th></tr></thead><tbody>${m.historico.slice().reverse().map((h) => `<tr><td>${h.versao}</td><td>${fmtDateTime(h.data)}</td><td>${esc(h.arquivo)} / ${esc(h.aba)}</td><td>${esc(h.modo)}</td><td class="num">${h.novos}</td><td class="num">${h.alterados}</td><td class="num">${h.removidos}</td><td class="num">${h.total}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
   </div>`; }).join('')}`;
 }
@@ -6260,6 +6260,32 @@ async function produtosWorkbook() {
 }
 ACTIONS['prod-export'] = async () => {
   try { const bytes = await produtosWorkbook(); await saveFile(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `cadastro_produtos_${stamp()}.xlsx`); }
+  catch (e) { toast('Não foi possível gerar a planilha: ' + e.message, 'err'); }
+};
+
+/* ---------- 2.3.7: baixar a base de clientes em Excel (mesmas colunas da importação) ---------- */
+async function clientesWorkbook() {
+  const cols = BASE_DEFS.clientes.fields.map((f) => [f.label, f.k, f.type]);
+  const recs = S.bases.clientes.records.slice().sort((a, b) => String(a.fantasia || '').localeCompare(String(b.fantasia || '')) || String(a.codigo).localeCompare(String(b.codigo)));
+  const rows = [cols.map(([l]) => ({ v: l, s: XS.head }))].concat(recs.map((c) => cols.map(([, k, tp]) => {
+    const v = c[k] == null ? '' : String(c[k]);
+    return tp === 'text' ? { v } : { v, s: XS.ean }; // códigos e CNPJ/CPF como texto, para não perder zeros à esquerda
+  })));
+  const m = S.bases.clientes.meta || {};
+  const help = [[{ v: 'Como atualizar a base de clientes', s: XS.title }], [''],
+    ['1. Na aba Clientes, corrija os dados ou acrescente clientes em novas linhas. Cód. Cliente e CNPJ/CPF são obrigatórios.'],
+    ['2. Não mude os títulos das colunas nem o nome da aba. Mantenha códigos e CNPJ/CPF como texto, para não perder zeros à esquerda.'],
+    ['3. Não apague colunas nem deixe em branco o que já estava preenchido: o campo ficará vazio na base.'],
+    ['4. Salve e, no app, vá em Administração → Bases → Base de clientes → Atualizar base, escolha este arquivo e clique em Analisar registros.'],
+    ['5. Para corrigir ou incluir, use "Atualizar/acrescentar registros". Para apagar clientes, apague as linhas aqui e use "Substituir base" (fica só o que estiver no arquivo).'],
+    ['6. Confira a lista de alterados e removidos antes de aplicar.'],
+    [''], [`Gerada pelo app em ${fmtDateTime(Date.now())} · versão ${m.versao || '—'} da base · ${plural(recs.length, 'cliente')}`]];
+  return simpleXlsx([
+    { name: 'Clientes', rows, widths: [14, 42, 24, 18, 32, 20, 28, 28], freeze: 1, filter: true },
+    { name: 'Como atualizar', rows: help, widths: [140] }]);
+}
+ACTIONS['cli-export'] = async () => {
+  try { const bytes = await clientesWorkbook(); await saveFile(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `base_clientes_${stamp()}.xlsx`); }
   catch (e) { toast('Não foi possível gerar a planilha: ' + e.message, 'err'); }
 };
 
