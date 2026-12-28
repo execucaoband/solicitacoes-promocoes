@@ -726,7 +726,7 @@ tr.pg-row.pg-row-mini td{padding:0 14px 10px!important}
 </style>
 </head>
 <body>
-<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.5'; window.APP_DEV = 'Execução de Mercado'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
+<script>window.APP_PROJETO = 'Projeto 2 · Supabase'; window.APP_TESTE = false; window.APP_MODE = 'supabase'; window.APP_STATUS = true; window.APP_JIRA_PERM = true; window.APP_DASH = true; window.APP_NOVIDADES = true; window.APP_VERSAO = '2.3.6'; window.APP_DEV = 'Execução de Mercado'; window.SUPA_URL = 'https://cnizuofynsncupgmjyej.supabase.co'; window.SUPA_KEY = 'sb_publishable_AGruF33Wg2CwB3s5Na9TiA_FV98BP3A';</script>
 <a class="skip" href="#main">Pular para o conteúdo</a>
 <header class="topbar">
   <div class="brand">Cadastro de Promoções<small>Clientes → Produtos → Condições → Revisão</small></div>
@@ -5444,6 +5444,7 @@ if (window.APP_STATUS) {
   function redesenhar() { if (S.view === 'tickets') renderMyTickets(); else if (S.view === 'admin' && S.adminTab === 'chamados') renderAdmin(); }
   function auto() { if (!window.APP_TESTE && SH.supa && !JS.rodando && Date.now() - Math.max(JS.ult, JS.tentou) > JS.intervalo) setTimeout(() => atualizar(false), 1500); }
   ACTIONS['jira-status-atualizar'] = () => atualizar(true);
+  window.jiraStatusAtualizar = () => atualizar(true); // usado pelo Dashboard (2.3.6)
   setInterval(() => { if (!document.hidden && (S.view === 'tickets' || (S.view === 'admin' && S.adminTab === 'chamados'))) auto(); }, 5 * 60 * 1000);
 }
 
@@ -5453,7 +5454,7 @@ if (window.APP_STATUS) {
    SLA Administração = envio do comercial → Excel baixado ou enviado ao Jira (o que vier primeiro)
    SLA Scanntech     = chamado aberto no Jira → "Resolvido"                                        */
 if (window.APP_DASH) {
-  const DB = { rows: null, carregando: false, erro: '', em: 0, per: '8s', ger: '', rede: '', metas: { adm: 24, scan: 48 } };
+  const DB = { rows: null, carregando: false, erro: '', em: 0, per: 'tudo', jira: false, ger: '', rede: '', metas: { adm: 24, scan: 48 } };
   try { const m = JSON.parse(localStorage.getItem('promo:dash-metas') || 'null'); if (m && m.adm > 0 && m.scan > 0) DB.metas = m; } catch (e) { /* sem storage */ }
   const H = 3600 * 1000, DIA = 24 * H, SEM = 7 * DIA;
   const PER = [['4s', 'Últimas 4 semanas', 28], ['8s', 'Últimas 8 semanas', 56], ['12s', 'Últimas 12 semanas', 84], ['mes', 'Mês atual', 0], ['tudo', 'Tudo (até 400 dias)', 400]];
@@ -5553,7 +5554,7 @@ if (window.APP_DASH) {
     <div class="db-top"><div><h1>Dashboard da Administração</h1><p class="muted small">${esc(J.rot)} · ${plural(rows.length, 'solicitação', 'solicitações')} · atualizado ${fmtDateTime(DB.em).slice(0, 16)}${DB.carregando ? ' · atualizando…' : ''}</p></div>
       <div class="db-flt"><label>Período <select id="dash-per" data-ch="dash-filtro">${PER.map(([k, l]) => `<option value="${k}" ${k === DB.per ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Gerência ${sel('dash-ger', DB.ger, gerOps, 'Todas')}</label><label>Rede ${sel('dash-rede', DB.rede, redeOps, 'Todas')}</label>
-      <button class="btn sm" data-act="dash-recarregar" ${DB.carregando ? 'disabled' : ''}>⟳ Atualizar</button><button class="btn sm" data-act="dash-metas">Metas de SLA</button></div></div>
+      <button class="btn sm" data-act="dash-recarregar" ${DB.carregando || DB.jira ? 'disabled' : ''}>${DB.jira ? 'Consultando o Jira…' : '⟳ Atualizar'}</button><button class="btn sm" data-act="dash-metas">Metas de SLA</button></div></div>
     ${DB.erro ? `<div class="alert warn small">${esc(DB.erro)}</div>` : ''}
     <div class="db-kpis">
       ${kpi('Solicitações recebidas', rows.length, delta(rows.length, ant.length ? ant.length : null, false))}
@@ -5592,7 +5593,16 @@ if (window.APP_DASH) {
   ADMIN_TABS.splice(1, 0, ['dashboard', 'Dashboard']);
   ADMIN_EXTRA.dashboard = renderAdminDashboard;
   window.renderAdminDashboard = renderAdminDashboard;
-  ACTIONS['dash-recarregar'] = () => { carregar(true); renderAdmin(); };
+  /* 2.3.6: "Atualizar" consulta o Jira primeiro e depois recarrega os números (mesmo se o Jira falhar). */
+  ACTIONS['dash-recarregar'] = async () => {
+    if (DB.jira || DB.carregando) return;
+    const naTela = () => { if (S.view === 'admin' && S.adminTab === 'dashboard') renderAdmin(); };
+    if (typeof window.jiraStatusAtualizar === 'function') {
+      DB.jira = true; naTela();
+      try { await window.jiraStatusAtualizar(); } catch (e) { /* o aviso já apareceu */ } finally { DB.jira = false; }
+    }
+    const p = carregar(true); naTela(); await p;
+  };
   CHANGES['dash-filtro'] = (el) => { if (el.id === 'dash-per') DB.per = el.value; else if (el.id === 'dash-ger') DB.ger = el.value; else DB.rede = el.value; renderAdmin(); const f = $('#' + el.id); if (f) f.focus(); };
   ACTIONS['dash-metas'] = async () => {
     openModal({ title: 'Metas de SLA', body: `<p class="muted small">Usadas no dashboard para o “dentro do prazo” (salvas neste navegador).</p><div class="grid2"><div class="field"><label for="dm-adm">Administração (horas)</label><input type="number" min="1" id="dm-adm" value="${DB.metas.adm}"></div><div class="field"><label for="dm-scan">Scanntech (horas)</label><input type="number" min="1" id="dm-scan" value="${DB.metas.scan}"></div></div>`,
