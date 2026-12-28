@@ -2499,7 +2499,8 @@ async function saveSharedConfig() { await gas('apiSalvarConfig', SH.token, JSON.
 function stopSharedSync() { SH.timers.forEach((x) => clearInterval(x)); SH.timers = []; }
 function startSharedSync() {
   stopSharedSync(); if (!sharedActive()) return;
-  loadTicketCache().then(pollTickets); SH.timers.push(setInterval(pollTickets, SH.admin ? 30000 : 60000)); SH.timers.push(setInterval(pollBases, 300000));
+  SH.marca = null; SH.listaEm = 0; SH.basesEm = Date.now();
+  loadTicketCache().then(checkTickets); SH.timers.push(setInterval(checkTickets, SH.admin ? 30000 : 60000)); SH.timers.push(setInterval(checkBases, 300000));
   setTimeout(() => { SH.initialTickets = false; }, 4000);
 }
 async function pollBases() {
@@ -2523,6 +2524,25 @@ async function cachePayload(id, json) {
   DB.set(k, c).catch(() => {});
 }
 async function cachedPayload(id) { const c = await DB.get('ticket-payload:' + SH.uid).catch(() => null); return c && c.data[id]; }
+/* Economia de dados: pergunta ao banco só se algo mudou (sol_marca, poucos bytes) e baixa a lista completa
+   apenas quando mudou. Por segurança, baixa de novo a cada 15 min. Sem a função no banco, funciona como antes. */
+const LISTA_MAX = 15 * 60 * 1000;
+async function checkTickets() {
+  if (checkTickets.on) return; checkTickets.on = true;
+  try {
+    let m = null;
+    if (SH.supa && !(SH.semMarca > Date.now())) {
+      try { const r = await rpc('sol_marca'); m = (r && r.m) || null; }
+      catch (e) { if (e.code === 'sessao') return; if (e.code === 'versao') SH.semMarca = Date.now() + LISTA_MAX; }
+    }
+    if (m && m === SH.marca && !SH.offline && Date.now() - SH.listaEm < LISTA_MAX) return;
+    const antes = SH.cacheEm; await pollTickets();
+    if (SH.cacheEm !== antes && !SH.offline) { SH.marca = m; SH.listaEm = Date.now(); }
+  } finally { checkTickets.on = false; }
+}
+/* Bases e configuração: não consulta com a aba escondida; ao voltar para a aba, atualiza se já passou do tempo. */
+function checkBases() { if (document.hidden) return; SH.basesEm = Date.now(); return pollBases(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && SH.timers.length && sharedActive() && Date.now() - (SH.basesEm || 0) >= 300000) checkBases(); });
 async function pollTickets() {
   let list; try { list = await gas('apiListarSolicitacoes', SH.token); SH.offline = false; } catch (e) { console.warn('Solicitações', e); if (e.code === 'offline' && !SH.offline) { SH.offline = true; ticketsChanged(); } return; }
   SH.cacheEm = Date.now(); DB.set(ticketCacheKey(), { em: SH.cacheEm, list: list.slice().sort((a, b) => (b.atualizadoEm || 0) - (a.atualizadoEm || 0)).slice(0, SH.admin ? 500 : CACHE_N) }).catch(() => {});
